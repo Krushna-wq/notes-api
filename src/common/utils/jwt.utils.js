@@ -33,3 +33,10 @@ export const generateResetToken = () => {
     const hashedToken = hashToken(rawToken);
     return {rawToken, hashedToken};
 }
+
+export {
+    generateAccessToken,
+    verifyAccessToken,
+    generateRefreshToken,
+    verifyRefreshToken
+};
