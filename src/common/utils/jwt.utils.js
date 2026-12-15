@@ -31,11 +31,7 @@ export const hashToken = (token) => {
 export const generateResetToken = () => {
     const rawToken = generateRandomToken();
     const hashedToken = hashToken(rawToken);
-<<<<<<< HEAD
-    return {rawToken, hashedToken};
-=======
     return { rawToken, hashedToken };
->>>>>>> a2e035a (feat: export JWT utility functions)
 }
 
 export {
