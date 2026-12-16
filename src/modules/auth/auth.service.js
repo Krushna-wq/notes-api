@@ -41,6 +41,50 @@ const login = async({email, password}) => {
     const refreshToken = generateRefreshToken({id: user._id});
 
     user.refreshToken = hashToken(refreshToken);
+    await user.save()  //({validateBeforeSave: false});  Save without normal Mongoose validation
+    
+    const userObj = user.toObject();
+    delete userObj.password;
+    delete userObj.refreshToken;
+
+    return {user: userObj, accessToken, refreshToken}
+}
+
+const refresh = async(token) => {
+   if(!token) throw ApiError.unauthorized("Refresh token is missing");
+   const decoded = verifyRefreshToken(token);
+
+   const user = await User.findById(decoded.id).select("+refreshToken");
+   if(!user) throw ApiError.unauthorized("User not found");
+
+   if(user.refreshToken !== hashToken(token))
+      throw ApiError.unauthorized("Invalid Refrsh token");
+
+const accessToken = generateAccessToken({id: user._id, role: user.role});
+return {accessToken};
+}
+
+const logout = async(userId) => {
+   const user = await User.findByIdAndUpdate(
+      userId,
+      { $set: {refreshToken: null} },
+      {new: true},
+   );
+  
+}
+
+const forgotPassword = async({email}) => {
+   const user = await User.findOne({email});
+   if(!user) throw ApiError.unauthorized("User with this email not exist");
+
+   const { rawToken, hashedToken} = generateResetToken();
+    
+   user.resetPasswordToken = hashedToken;
+   user.resetPasswordExpires = Date.now() + 15 * 60 * 1000;
+
+   await user.save();
+
+   return {rawToken}
 
 }
 
