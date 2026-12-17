@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import { ROLES } from "../../common/constants/roles.js";
+import bcrypt from "bcryptjs";
 
 const UserSchema = new mongoose.Schema({
      name: {
@@ -42,5 +43,18 @@ const UserSchema = new mongoose.Schema({
     resetPasswordExpires: { type: Date, select: false },
 
 }, {timestamps: true})
+
+UserSchema.pre("save", async function(next) {
+    if(!this.isModified("password")) return next();
+
+    this.password = await bcrypt.hash(this.password, 12);
+
+    next();
+})
+
+UserSchema.methods.comparePassword = async function(password) {
+    return bcrypt.compare(password, this.password);
+}
+
 
 export default mongoose.model("User", UserSchema);
