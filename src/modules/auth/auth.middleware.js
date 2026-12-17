@@ -14,6 +14,15 @@ const authenticate = async (req, res, next) => {
     const user = await User.findById(decoded.id);
 
     if(!user) throw ApiError.notFound("User no longer exist");
+
+    req.user =  {
+        id: user._id,
+        role: user.role,
+        name: user.name,
+        email: user.email,
+    };
+    
+    next();
 }
 
 export {authenticate}
