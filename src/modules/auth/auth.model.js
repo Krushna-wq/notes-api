@@ -1,60 +1,90 @@
+
 import mongoose from "mongoose";
-import { ROLES } from "../../common/constants/roles.js";
 import bcrypt from "bcryptjs";
+import { ROLES } from "../../common/constants/roles.js";
 
-const UserSchema = new mongoose.Schema({
-     name: {
+const userSchema = new mongoose.Schema(
+    {
+        name: {
             type: String,
-            required: true,
+            required: [true, "Name is required"],
             trim: true,
-            minlength: 2,
-            maxlength: 50
+            minlength: [2, "Name must contain at least 2 characters"],
+            maxlength: [50, "Name cannot exceed 50 characters"]
         },
-         email: {
-        type: String,
-        trim: true,
-        required: [true, "Email is required"],
-        unique: true,
-        lowercase: true,
+
+        email: {
+            type: String,
+            required: [true, "Email is required"],
+            unique: true,
+            lowercase: true,
+            trim: true,
+            index: true
+        },
+
+        password: {
+            type: String,
+            required: [true, "Password is required"],
+            minlength: [8, "Password must contain at least 8 characters"],
+            select: false
+        },
+
+        role: {
+            type: String,
+            enum: Object.values(ROLES),
+            default: ROLES.USER
+        },
+
+        isVerified: {
+            type: Boolean,
+            default: false
+        },
+
+        verificationToken: {
+            type: String,
+            select: false
+        },
+
+        verificationTokenExpires: {
+            type: Date,
+            select: false
+        },
+
+        refreshToken: {
+            type: String,
+            select: false
+        },
+
+        resetPasswordToken: {
+            type: String,
+            select: false
+        },
+
+        resetPasswordExpires: {
+            type: Date,
+            select: false
+        }
     },
+    {
+        timestamps: true,
+        versionKey: false
+    }
+);
 
-    password: {
-        type: String,
-        required: [true, "Password is required"],
-        minlength: 8,
-        select: false,
-    },
-
-    role: {
-        type: String,
-        trim: true,
-        enum: Object.values(ROLES),
-        default: ROLES.USER
-    },  
-
-    isVerified: {
-        type: Boolean,
-        default: false
-    },
-
-    verificationToken: {type: String, select: false},
-    refreshToken: {type: String, select: false},
-    resetPasswordToken: {type: String, select: false},
-    resetPasswordExpires: { type: Date, select: false },
-
-}, {timestamps: true})
-
-UserSchema.pre("save", async function(next) {
-    if(!this.isModified("password")) return next();
+// Hash password before saving
+userSchema.pre("save", async function () {
+    if (!this.isModified("password")) {
+        return;
+    }
 
     this.password = await bcrypt.hash(this.password, 12);
+});
 
-    next();
-})
+// Compare entered password with hashed password
+userSchema.methods.comparePassword = async function (enteredPassword) {
+    return bcrypt.compare(enteredPassword, this.password);
+};
 
-UserSchema.methods.comparePassword = async function(password) {
-    return bcrypt.compare(password, this.password);
-}
+const User = mongoose.model("User", userSchema);
 
-
-export default mongoose.model("User", UserSchema);
+export default User;
