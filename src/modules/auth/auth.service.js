@@ -3,9 +3,10 @@ import User from "./auth.model.js";
 
 import ApiError from "../../common/utils/api-error.js";
 
+import { sendEmail } from "../../common/config/email.js";
+
 import {
     generateAccessToken,
-    verifyAccessToken,
     generateRefreshToken,
     verifyRefreshToken,
     generateResetToken,
@@ -13,6 +14,20 @@ import {
     hashToken
 } from "../../common/utils/jwt.utils.js";
 
+
+const getAppUrl = () => {
+    return (process.env.APP_URL || "http://localhost:8080").replace(/\/$/, "");
+};
+
+const escapeHtml = (value = "") => {
+    return value.replace(/[&<>"']/g, (char) => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+    })[char]);
+};
 
 const sanitizeUser = (user) => {
     const userObject = user.toObject();
@@ -26,7 +41,6 @@ const sanitizeUser = (user) => {
 
     return userObject;
 };
-
 
 const register = async ({ name, email, password }) => {
     const existingUser = await User.findOne({ email });
@@ -45,12 +59,37 @@ const register = async ({ name, email, password }) => {
         verificationTokenExpires: new Date(Date.now() + 15 * 60 * 1000)
     });
 
+    const verificationLink =
+        `${getAppUrl()}/api/auth/verify-email/${encodeURIComponent(rawToken)}`;
+
+    try {
+        await sendEmail({
+            to: email,
+            subject: "Verify your Notes API account",
+            html: `
+                <h2>Hello ${escapeHtml(name)},</h2>
+                <p>Thank you for registering with Notes API.</p>
+                <p>Please verify your email address by clicking the link below:</p>
+                <a href="${verificationLink}">Verify Email</a>
+                <p>This link expires in 15 minutes.</p>
+                <p>If you did not create this account, please ignore this email.</p>
+            `
+        });
+    } catch (error) {
+       
+        await User.deleteOne({ _id: user._id });
+
+        console.error("Verification email failed:", error);
+
+        throw ApiError.serviceUnavailable(
+            "Unable to send verification email. Please try registering again."
+        );
+    }
+
     return {
-        user: sanitizeUser(user),
-        verificationToken: rawToken
+        user: sanitizeUser(user)
     };
 };
-
 
 const login = async ({ email, password }) => {
     const user = await User.findOne({ email }).select("+password");
@@ -109,9 +148,7 @@ const refresh = async (token) => {
         throw ApiError.unauthorized("Invalid refresh token");
     }
 
-    const hashedToken = hashToken(token);
-
-    if (user.refreshToken !== hashedToken) {
+    if (user.refreshToken !== hashToken(token)) {
         throw ApiError.unauthorized("Refresh token does not match");
     }
 
@@ -123,13 +160,10 @@ const refresh = async (token) => {
     return { accessToken };
 };
 
-
 const logout = async (userId) => {
     const user = await User.findByIdAndUpdate(
         userId,
-        {
-            $unset: { refreshToken: 1 }
-        },
+        { $unset: { refreshToken: 1 } },
         { new: true }
     );
 
@@ -145,7 +179,7 @@ const forgotPassword = async ({ email }) => {
     const user = await User.findOne({ email });
 
     if (!user) {
-        return null;
+        return;
     }
 
     const { rawToken, hashedToken } = generateResetToken();
@@ -155,8 +189,36 @@ const forgotPassword = async ({ email }) => {
 
     await user.save();
 
-    return { rawToken };
+    const resetLink =
+        `${getAppUrl()}/api/auth/reset-password/${encodeURIComponent(rawToken)}`;
+
+    try {
+        await sendEmail({
+            to: email,
+            subject: "Reset your Notes API password",
+            html: `
+                <h2>Hello ${escapeHtml(user.name)},</h2>
+                <p>We received a request to reset your Notes API password.</p>
+                <p>Click the link below to set a new password:</p>
+                <a href="${resetLink}">Reset Password</a>
+                <p>This link expires in 15 minutes.</p>
+                <p>If you did not request a password reset, please ignore this email.</p>
+            `
+        });
+    } catch (error) {
+        user.resetPasswordToken = undefined;
+        user.resetPasswordExpires = undefined;
+
+        await user.save();
+
+        console.error("Password reset email failed:", error);
+
+        throw ApiError.serviceUnavailable(
+            "Unable to send password reset email. Please try again later."
+        );
+    }
 };
+
 
 const resetPassword = async ({ token, password }) => {
     if (!token) {
@@ -168,7 +230,7 @@ const resetPassword = async ({ token, password }) => {
     const user = await User.findOne({
         resetPasswordToken: hashedToken,
         resetPasswordExpires: { $gt: new Date() }
-    }).select("+resetPasswordToken +resetPasswordExpires");
+    }).select("+resetPasswordToken +resetPasswordExpires +refreshToken");
 
     if (!user) {
         throw ApiError.badRequest("Invalid or expired password reset token");
@@ -178,12 +240,15 @@ const resetPassword = async ({ token, password }) => {
     user.resetPasswordToken = undefined;
     user.resetPasswordExpires = undefined;
 
-    // Mongoose pre-save hook hashes the new password'
 
-    await user.save();  
+    user.refreshToken = undefined;
+
+    // Mongoose pre-save hook hashes the new password.
+    await user.save();
 
     return true;
 };
+
 
 const getMe = async (userId) => {
     const user = await User.findById(userId);
@@ -194,6 +259,7 @@ const getMe = async (userId) => {
 
     return sanitizeUser(user);
 };
+
 
 const verifyEmail = async (token) => {
     if (!token) {
