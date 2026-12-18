@@ -21,5 +21,3 @@ const validate = (DtoClass) => {
 };
 
 export default validate;
-git add src/common/middleware/validate.middleware.js
-git commit -m "feat(common): implement DTO validation middleware"
