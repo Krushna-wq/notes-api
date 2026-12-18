@@ -25,4 +25,12 @@ const authenticate = async (req, res, next) => {
     next();
 }
 
+const authorize = (...role) => {
+    return (req, res, next) => {
+        if(!role.includes(req.user.role)){
+            throw ApiError.forbidden("You do not ")
+        }
+    }
+}
+
 export {authenticate}
