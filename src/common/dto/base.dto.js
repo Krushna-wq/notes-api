@@ -1,3 +1,4 @@
+
 import Joi from "joi";
 
 class BaseDto {
@@ -6,14 +7,26 @@ class BaseDto {
     static validate(data) {
         const { error, value } = this.schema.validate(data, {
             abortEarly: false,
-            stripUnknown: true
+            stripUnknown: true,
+            convert: true
         });
-         if(error){
-            const errors = error.details.map((e) => e.message)
-            return {error: errors, value: null}
-         }
-         return {error: null, value}
-        
+
+        if (error) {
+            const errors = error.details.map((detail) => ({
+                field: detail.path.join("."),
+                message: detail.message.replace(/"/g, "")
+            }));
+
+            return {
+                error: errors,
+                value: null
+            };
+        }
+
+        return {
+            error: null,
+            value
+        };
     }
 }
 
