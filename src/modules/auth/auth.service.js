@@ -88,6 +88,33 @@ const forgotPassword = async({email}) => {
 
 }
 
+const getMe = async(userId) => {
+   const user = await User.findById(userId);
+
+   if(!user) throw ApiError.notFound("User not found");
+
+   return user;
+}
+
+
+const verifyEmail = async (token) => {
+    const hashedToken = hashToken(token);
+
+    const user = await User.findOne({
+        verificationToken: hashedToken
+    }).select("+verificationToken");
+
+    if (!user) {
+        throw ApiError.unauthorized("User not found");
+    }
+
+    user.isVerified = true;
+    user.verificationToken = undefined;
+
+    await user.save();
+
+    return user;
+};
  
 
-export {register}
+export {register, login, logout, refresh, forgotPassword, getMe, verifyEmail}
