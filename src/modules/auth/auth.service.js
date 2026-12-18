@@ -1,120 +1,232 @@
-import ApiError from "../../common/utils/api-error.js";
-import { generateAccessToken, verifyAccessToken, generateRefreshToken, verifyRefreshToken, generateResetToken, hashToken } from "../../common/utils/jwt.utils.js";
+
 import User from "./auth.model.js";
 
-const register = async ({name, email, password, role}) => {
-   const existing = await User.findOne({email})
-   if(existing) throw ApiError.conflict("User With this email Already Exist");
+import ApiError from "../../common/utils/api-error.js";
 
-   const {rawToken, hashedToken } = generateResetToken();
-
-   const user = await User.create({
-    name: name,
-    email: email,
-    password: password,
-    role: "user",
-    verificationToken: hashedToken
-   })
-
-    //todo: send an email to user with token : rawToken
+import {
+    generateAccessToken,
+    verifyAccessToken,
+    generateRefreshToken,
+    verifyRefreshToken,
+    generateResetToken,
+    generateVerificationToken,
+    hashToken
+} from "../../common/utils/jwt.utils.js";
 
 
-   const userObj = user.toObject();
-   delete userObj.password;
-   delete userObj.verificationToken;
+const sanitizeUser = (user) => {
+    const userObject = user.toObject();
 
-   return userObj;
+    delete userObject.password;
+    delete userObject.refreshToken;
+    delete userObject.verificationToken;
+    delete userObject.verificationTokenExpires;
+    delete userObject.resetPasswordToken;
+    delete userObject.resetPasswordExpires;
+
+    return userObject;
 };
 
-const login = async({email, password}) => {
-     //todo take email and find user in db
-    // todoc heck if password is correct
-    // todo check if verified or not 
-     
-    const user = await User.findOne({email}).select("+password");
-    if(!user) throw ApiError.unauthorized("Invalid Email or Password");
 
-    // password check in next lec
-    if(!user.isVerified) throw ApiError.forbidden("please verify your eamail before login");
+const register = async ({ name, email, password }) => {
+    const existingUser = await User.findOne({ email });
 
-    const accessToken = generateAccessToken({id: user._id, role: user.role });
-    const refreshToken = generateRefreshToken({id: user._id});
+    if (existingUser) {
+        throw ApiError.conflict("An account with this email already exists");
+    }
+
+    const { rawToken, hashedToken } = generateVerificationToken();
+
+    const user = await User.create({
+        name,
+        email,
+        password,
+        verificationToken: hashedToken,
+        verificationTokenExpires: new Date(Date.now() + 15 * 60 * 1000)
+    });
+
+    return {
+        user: sanitizeUser(user),
+        verificationToken: rawToken
+    };
+};
+
+
+const login = async ({ email, password }) => {
+    const user = await User.findOne({ email }).select("+password");
+
+    if (!user) {
+        throw ApiError.unauthorized("Invalid email or password");
+    }
+
+    const isPasswordCorrect = await user.comparePassword(password);
+
+    if (!isPasswordCorrect) {
+        throw ApiError.unauthorized("Invalid email or password");
+    }
+
+    if (!user.isVerified) {
+        throw ApiError.forbidden("Please verify your email before logging in");
+    }
+
+    const accessToken = generateAccessToken({
+        id: user._id.toString(),
+        role: user.role
+    });
+
+    const refreshToken = generateRefreshToken({
+        id: user._id.toString()
+    });
 
     user.refreshToken = hashToken(refreshToken);
-    await user.save()  //({validateBeforeSave: false});  Save without normal Mongoose validation
-    
-    const userObj = user.toObject();
-    delete userObj.password;
-    delete userObj.refreshToken;
 
-    return {user: userObj, accessToken, refreshToken}
-}
+    await user.save();
 
-const refresh = async(token) => {
-   if(!token) throw ApiError.unauthorized("Refresh token is missing");
-   const decoded = verifyRefreshToken(token);
-
-   const user = await User.findById(decoded.id).select("+refreshToken");
-   if(!user) throw ApiError.unauthorized("User not found");
-
-   if(user.refreshToken !== hashToken(token))
-      throw ApiError.unauthorized("Invalid Refrsh token");
-
-const accessToken = generateAccessToken({id: user._id, role: user.role});
-return {accessToken};
-}
-
-const logout = async(userId) => {
-   const user = await User.findByIdAndUpdate(
-      userId,
-      { $set: {refreshToken: null} },
-      {new: true},
-   );
-  
-}
-
-const forgotPassword = async({email}) => {
-   const user = await User.findOne({email});
-   if(!user) throw ApiError.unauthorized("User with this email not exist");
-
-   const { rawToken, hashedToken} = generateResetToken();
-    
-   user.resetPasswordToken = hashedToken;
-   user.resetPasswordExpires = Date.now() + 15 * 60 * 1000;
-
-   await user.save();
-
-   return {rawToken}
-
-}
-
-const getMe = async(userId) => {
-   const user = await User.findById(userId);
-
-   if(!user) throw ApiError.notFound("User not found");
-
-   return user;
-}
+    return {
+        user: sanitizeUser(user),
+        accessToken,
+        refreshToken
+    };
+};
 
 
-const verifyEmail = async (token) => {
+const refresh = async (token) => {
+    if (!token) {
+        throw ApiError.unauthorized("Refresh token is missing");
+    }
+
+    let decoded;
+
+    try {
+        decoded = verifyRefreshToken(token);
+    } catch {
+        throw ApiError.unauthorized("Invalid or expired refresh token");
+    }
+
+    const user = await User.findById(decoded.id).select("+refreshToken");
+
+    if (!user || !user.refreshToken) {
+        throw ApiError.unauthorized("Invalid refresh token");
+    }
+
+    const hashedToken = hashToken(token);
+
+    if (user.refreshToken !== hashedToken) {
+        throw ApiError.unauthorized("Refresh token does not match");
+    }
+
+    const accessToken = generateAccessToken({
+        id: user._id.toString(),
+        role: user.role
+    });
+
+    return { accessToken };
+};
+
+
+const logout = async (userId) => {
+    const user = await User.findByIdAndUpdate(
+        userId,
+        {
+            $unset: { refreshToken: 1 }
+        },
+        { new: true }
+    );
+
+    if (!user) {
+        throw ApiError.notFound("User not found");
+    }
+
+    return true;
+};
+
+
+const forgotPassword = async ({ email }) => {
+    const user = await User.findOne({ email });
+
+    if (!user) {
+        return null;
+    }
+
+    const { rawToken, hashedToken } = generateResetToken();
+
+    user.resetPasswordToken = hashedToken;
+    user.resetPasswordExpires = new Date(Date.now() + 15 * 60 * 1000);
+
+    await user.save();
+
+    return { rawToken };
+};
+
+const resetPassword = async ({ token, password }) => {
+    if (!token) {
+        throw ApiError.badRequest("Reset token is required");
+    }
+
     const hashedToken = hashToken(token);
 
     const user = await User.findOne({
-        verificationToken: hashedToken
-    }).select("+verificationToken");
+        resetPasswordToken: hashedToken,
+        resetPasswordExpires: { $gt: new Date() }
+    }).select("+resetPasswordToken +resetPasswordExpires");
 
     if (!user) {
-        throw ApiError.unauthorized("User not found");
+        throw ApiError.badRequest("Invalid or expired password reset token");
+    }
+
+    user.password = password;
+    user.resetPasswordToken = undefined;
+    user.resetPasswordExpires = undefined;
+
+    // Mongoose pre-save hook hashes the new password'
+
+    await user.save();  
+
+    return true;
+};
+
+const getMe = async (userId) => {
+    const user = await User.findById(userId);
+
+    if (!user) {
+        throw ApiError.notFound("User not found");
+    }
+
+    return sanitizeUser(user);
+};
+
+const verifyEmail = async (token) => {
+    if (!token) {
+        throw ApiError.badRequest("Verification token is required");
+    }
+
+    const hashedToken = hashToken(token);
+
+    const user = await User.findOne({
+        verificationToken: hashedToken,
+        verificationTokenExpires: { $gt: new Date() }
+    }).select("+verificationToken +verificationTokenExpires");
+
+    if (!user) {
+        throw ApiError.badRequest("Invalid or expired verification token");
     }
 
     user.isVerified = true;
     user.verificationToken = undefined;
+    user.verificationTokenExpires = undefined;
 
     await user.save();
 
-    return user;
+    return sanitizeUser(user);
 };
- 
 
-export {register, login, logout, refresh, forgotPassword, getMe, verifyEmail}
+export {
+    register,
+    login,
+    refresh,
+    logout,
+    forgotPassword,
+    resetPassword,
+    getMe,
+    verifyEmail
+};
