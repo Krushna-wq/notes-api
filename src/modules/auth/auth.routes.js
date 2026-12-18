@@ -1,4 +1,6 @@
+
 import { Router } from "express";
+
 import * as controller from "./auth.controller.js";
 
 import validate from "../../common/middleware/validate.middleware.js";
@@ -17,11 +19,30 @@ router.post(
     controller.register
 );
 
-
 router.post(
     "/login",
     validate(LoginDto),
     controller.login
+);
+
+router.get(
+    "/verify-email/:token",
+    controller.emailVerification
+);
+
+router.post(
+    "/forgot-password",
+    controller.forgotPassword
+);
+
+router.post(
+    "/reset-password/:token",
+    controller.resetPassword
+);
+
+router.post(
+    "/refresh",
+    controller.refresh
 );
 
 
@@ -31,17 +52,10 @@ router.post(
     controller.logout
 );
 
-
 router.get(
     "/me",
     authenticate,
     controller.getMe
-);
-
-
-router.get(
-    "/verify-email/:token",
-    controller.emailVerification
 );
 
 export default router;
