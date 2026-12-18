@@ -7,11 +7,12 @@ import validate from "../../common/middleware/validate.middleware.js";
 
 import RegisterDto from "./dto/register.dto.js";
 import LoginDto from "./dto/login.dto.js";
+import ForgotPasswordDto from "./dto/forgot-password.dto.js";
+import ResetPasswordDto from "./dto/reset-password.dto.js";
 
 import { authenticate } from "./auth.middleware.js";
 
 const router = Router();
-
 
 router.post(
     "/register",
@@ -31,20 +32,9 @@ router.get(
 );
 
 router.post(
-    "/forgot-password",
-    controller.forgotPassword
-);
-
-router.post(
-    "/reset-password/:token",
-    controller.resetPassword
-);
-
-router.post(
     "/refresh",
     controller.refresh
 );
-
 
 router.post(
     "/logout",
@@ -56,6 +46,18 @@ router.get(
     "/me",
     authenticate,
     controller.getMe
+);
+
+router.post(
+    "/forgot-password",
+    validate(ForgotPasswordDto),
+    controller.forgotPassword
+);
+
+router.post(
+    "/reset-password/:token",
+    validate(ResetPasswordDto),
+    controller.resetPassword
 );
 
 export default router;
