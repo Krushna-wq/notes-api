@@ -1,37 +1,66 @@
+
 import ApiError from "../../common/utils/api-error.js";
-import User from "../auth/auth.model.js"
+import User from "./auth.model.js";
 import { verifyAccessToken } from "../../common/utils/jwt.utils.js";
 
 const authenticate = async (req, res, next) => {
-    let token;
-    if (req.headers.authorization.startsWith("Bearer")) {
-        token = req.headers.authorization.split(" ")[1];
-    }
+    try {
+        const authorization = req.headers.authorization;
 
-    if (!token) throw ApiError.unauthorized("Not Authenticated");
-    const decoded = verifyAccessToken(token);
+        if (!authorization || !authorization.startsWith("Bearer ")) {
+            throw ApiError.unauthorized("Access token is required");
+        }
 
-    const user = await User.findById(decoded.id);
+        const token = authorization.split(" ")[1];
 
-    if (!user) throw ApiError.notFound("User no longer exist");
+        if (!token) {
+            throw ApiError.unauthorized("Access token is missing");
+        }
 
-    req.user = {
-        id: user._id,
-        role: user.role,
-        name: user.name,
-        email: user.email,
-    };
+        let decoded;
 
-    next();
-}
+        try {
+            decoded = verifyAccessToken(token);
+        } catch {
+            throw ApiError.unauthorized("Invalid or expired access token");
+        }
 
-const authorize = (...role) => {
-    return (req, res, next) => {
-        if (!role.includes(req.user.role)) {
-            throw ApiError.forbidden("You do not have permission to access this api endpoint");
+        const user = await User.findById(decoded.id);
+
+        if (!user) {
+            throw ApiError.unauthorized("User account no longer exists");
+        }
+
+        req.user = {
+            id: user._id.toString(),
+            role: user.role,
+            name: user.name,
+            email: user.email
         };
+
+        next();
+    } catch (error) {
+        next(error);
+    }
+};
+
+
+const authorize = (...roles) => {
+    return (req, res, next) => {
+        if (!req.user) {
+            return next(ApiError.unauthorized("Authentication required"));
+        }
+
+        if (!roles.includes(req.user.role)) {
+            return next(
+                ApiError.forbidden(
+                    "You do not have permission to access this resource"
+                )
+            );
+        }
+
         next();
     };
-}
+};
 
 export { authenticate, authorize };
