@@ -1,21 +1,29 @@
 
 import nodemailer from "nodemailer";
 
-const transporter = nodemailer.createTransport({
-    host: process.env.SMTP_HOST || "smtp.gmail.com",
-    port: Number(process.env.SMTP_PORT) || 587,
-    secure: false,
+const createTransporter = () => {
+    const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD } = process.env;
 
-    auth: {
-        user: process.env.SMTP_USER,
-        pass: process.env.SMTP_PASSWORD
+    if (!SMTP_USER || !SMTP_PASSWORD) {
+        throw new Error(
+            "SMTP credentials are missing. Check SMTP_USER and SMTP_PASSWORD in .env"
+        );
     }
-});
+
+    return nodemailer.createTransport({
+        host: SMTP_HOST || "smtp.gmail.com",
+        port: Number(SMTP_PORT) || 587,
+        secure: Number(SMTP_PORT) === 465,
+
+        auth: {
+            user: SMTP_USER,
+            pass: SMTP_PASSWORD
+        }
+    });
+};
 
 const sendEmail = async ({ to, subject, html }) => {
-    if (!process.env.SMTP_USER || !process.env.SMTP_PASSWORD) {
-        throw new Error("Email SMTP credentials are not configured");
-    }
+    const transporter = createTransporter();
 
     const result = await transporter.sendMail({
         from: `"Notes API" <${process.env.SMTP_USER}>`,
@@ -28,6 +36,7 @@ const sendEmail = async ({ to, subject, html }) => {
 };
 
 const verifyEmailConnection = async () => {
+    const transporter = createTransporter();
     return transporter.verify();
 };
 

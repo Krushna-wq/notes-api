@@ -1,4 +1,3 @@
-
 import Joi from "joi";
 
 class BaseDto {
@@ -7,7 +6,7 @@ class BaseDto {
     static validate(data) {
         const { error, value } = this.schema.validate(data, {
             abortEarly: false,
-            stripUnknown: true,
+            allowUnknown: false,
             convert: true
         });
 
@@ -23,10 +22,7 @@ class BaseDto {
             };
         }
 
-        return {
-            error: null,
-            value
-        };
+        return { error: null, value };
     }
 }
 
